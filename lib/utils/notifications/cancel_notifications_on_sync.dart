@@ -52,6 +52,8 @@ Future<void> cancelNotificationsOnSync(
 
   List<ActiveNotification>? activeNotifications;
 
+  final cancelledIds = <int>{};
+
   for (final roomId in newReadRoomIds) {
     if (PlatformInfos.isMacOS || PlatformInfos.isIOS || PlatformInfos.isWeb) {
       activeNotifications ??= await flutterLocalNotificationsPlugin
@@ -67,11 +69,13 @@ Future<void> cancelNotificationsOnSync(
         // TODO: notifications from NSE have no id. How to clean them up?
         if (id == null) continue;
         await flutterLocalNotificationsPlugin.cancel(id: id);
+        cancelledIds.add(id);
       }
       continue;
     }
     final id = '${clientName}_$roomId'.hashCode;
     await flutterLocalNotificationsPlugin.cancel(id: id);
+    cancelledIds.add(id);
   }
 
   if (PlatformInfos.isAndroid) {
@@ -81,4 +85,8 @@ Future<void> cancelNotificationsOnSync(
       l10n: l10n,
     );
   }
+  await updateAppBadge(
+    flutterLocalNotificationsPlugin,
+    cancelledIds: cancelledIds,
+  );
 }

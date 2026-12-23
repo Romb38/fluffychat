@@ -108,6 +108,10 @@ Future<void> pushHelper(
           ),
         ),
       );
+      await updateAppBadge(
+        flutterLocalNotificationsPlugin,
+        shownId: notification.notificationId,
+      );
     }
     if (e is TimeoutException ||
         e is IOException ||
@@ -157,13 +161,12 @@ Future<void> _tryPushHelper(
     storeInDatabase: false,
   );
 
-  updateAppBadge(notification.counts?.unread ?? 0);
-
   if (event == null) {
     Logs().v('Notification is a clearing indicator.');
     if (client.syncPending) return;
     if (clients?.length == 1 && (notification.counts?.unread == 0)) {
       await flutterLocalNotificationsPlugin.cancelAll();
+      await FlutterNewBadger.removeBadge();
     } else {
       // Make sure client is fully loaded and synced before dismiss notifications:
       await client.roomsLoading;
@@ -366,17 +369,38 @@ Future<void> _tryPushHelper(
       flutterLocalNotificationsPlugin: flutterLocalNotificationsPlugin,
     );
   }
+  await updateAppBadge(
+    flutterLocalNotificationsPlugin,
+    shownId: notification.notificationId,
+  );
   Logs().v('Push helper has been completed!');
 }
 
-void updateAppBadge(int unreadCount) {
+Future<void> updateAppBadge(
+  FlutterLocalNotificationsPlugin plugin, {
+  int? shownId,
+  Set<int> cancelledIds = const {},
+}) async {
+  if (PlatformInfos.isIOS) {
+    final permissions = await plugin
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >()
+        ?.checkPermissions();
+    if (permissions?.isBadgeEnabled != true) return;
+  }
   if (PlatformInfos.isAndroid || PlatformInfos.isMacOS || PlatformInfos.isIOS) {
-    if (unreadCount == 0) {
-      FlutterNewBadger.removeBadge();
-    } else {
-      FlutterNewBadger.setBadge(unreadCount);
+    final others = (await plugin.getActiveNotifications())
+        .where((n) => n.groupKey == null || n.id != n.groupKey.hashCode)
+        .where((n) => n.id == null || n.id != shownId)
+        .where((n) => !cancelledIds.contains(n.id))
+        .length;
+    final count = shownId == null ? others : others + 1;
+    if (count == 0) {
+      await FlutterNewBadger.removeBadge();
+      return;
     }
-    return;
+    await FlutterNewBadger.setBadge(count);
   }
 }
 
